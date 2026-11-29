@@ -283,19 +283,13 @@ def create_xx(features):
         range of features amplitude
     """
 
-    features_ = np.copy(features)
+    min_f = np.min(features)
+    max_f = np.max(features)
 
-    if max(features_) < 0:
-        max_f = -max(features_)
-        min_f = min(features_)
+    if min_f == max_f:
+        xx = np.linspace(min_f, min_f + 10, len(features))
     else:
-        min_f = min(features_)
-        max_f = max(features_)
-
-    if min(features_) == max(features_):
-        xx = np.linspace(min_f, min_f + 10, len(features_))
-    else:
-        xx = np.linspace(min_f, max_f, len(features_))
+        xx = np.linspace(min_f, max_f, len(features))
 
     return xx
 
