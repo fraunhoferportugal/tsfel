@@ -444,15 +444,27 @@ class TestFeatures(unittest.TestCase):
         )
 
     def test_ecdf_percentile_count(self):
-        np.testing.assert_almost_equal(ecdf_percentile_count(const0), (0, 0))
-        np.testing.assert_almost_equal(ecdf_percentile_count(const1), (1, 1))
-        np.testing.assert_almost_equal(ecdf_percentile_count(constNeg), (-1, -1))
-        np.testing.assert_almost_equal(ecdf_percentile_count(constF), (2.5, 2.5))
+        # constant signals: every sample is below any percentile threshold,
+        # so the count is the number of samples (not the constant value)
+        np.testing.assert_almost_equal(ecdf_percentile_count(const0), (20, 20))
+        np.testing.assert_almost_equal(ecdf_percentile_count(const1), (20, 20))
+        np.testing.assert_almost_equal(ecdf_percentile_count(constNeg), (20, 20))
+        np.testing.assert_almost_equal(ecdf_percentile_count(constF), (20, 20))
         np.testing.assert_almost_equal(ecdf_percentile_count(lin), (4, 16))
         np.testing.assert_almost_equal(ecdf_percentile_count(lin0), (4, 16))
         np.testing.assert_almost_equal(ecdf_percentile_count(wave), (200, 800))
         np.testing.assert_almost_equal(ecdf_percentile_count(offsetWave), (200, 800))
         np.testing.assert_almost_equal(ecdf_percentile_count(noiseWave), (200, 800))
+
+    def test_ecdf_percentile_count_single_constant(self):
+        np.testing.assert_almost_equal(ecdf_percentile_count(constF, percentile=0.5), 20)
+
+    def test_ecdf_percentile_below_ecdf_min(self):
+        # percentiles below the smallest ECDF value (1/n) must not crash;
+        # the correct ECDF inverse is the smallest sample
+        np.testing.assert_almost_equal(ecdf_percentile(lin, percentile=0.0), 0)
+        np.testing.assert_almost_equal(ecdf_percentile(wave, percentile=0.0001), wave.min())
+        np.testing.assert_almost_equal(ecdf_percentile(lin, percentile=[0.0, 0.8]), (0, 15))
 
     # ################################################ TEMPORAL FEATURES ################################################# #
     def test_distance(self):

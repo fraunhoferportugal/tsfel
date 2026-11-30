@@ -845,13 +845,13 @@ def ecdf_percentile(signal, percentile=None):
         if np.sum(np.diff(signal)) == 0:
             return tuple(np.repeat(signal[0], len(percentile)))
         else:
-            return tuple([x[y <= p].max() for p in percentile])
+            return tuple([x[y <= p].max() if np.any(y <= p) else x[0] for p in percentile])
     else:
         # check if signal is constant
         if np.sum(np.diff(signal)) == 0:
             return signal[0]
         else:
-            return x[y <= percentile].max()
+            return x[y <= percentile].max() if np.any(y <= percentile) else x[0]
 
 
 @set_domain("domain", "statistical")
@@ -888,13 +888,14 @@ def ecdf_percentile_count(signal, percentile=None):
     if len(percentile) > 1:
         # check if signal is constant
         if np.sum(np.diff(signal)) == 0:
-            return tuple(np.repeat(signal[0], len(percentile)))
+            # every sample is below any percentile threshold on a constant signal
+            return tuple(np.repeat(len(signal), len(percentile)))
         else:
             return tuple([x[y <= p].shape[0] for p in percentile])
     else:
         # check if signal is constant
         if np.sum(np.diff(signal)) == 0:
-            return signal[0]
+            return len(signal)
         else:
             return x[y <= percentile].shape[0]
 
