@@ -319,8 +319,6 @@ def time_series_features_extractor(
             "Empty signal windows. Please check window size input parameter.",
         )
 
-    features_final = pd.DataFrame()
-
     if isinstance(timeseries, list) and isinstance(timeseries[0], numbers.Real):
         timeseries = np.array(timeseries)
 
@@ -347,29 +345,26 @@ def time_series_features_extractor(
                 timeseries,
             )
 
-            for feat in tqdm(
-                features, total=len(timeseries), desc="Extracting features", unit="window", disable=verbose != 1
-            ):
-                features_final = pd.concat([features_final, feat], axis=0)
+            window_features = list(
+                tqdm(features, total=len(timeseries), desc="Extracting features", unit="window", disable=verbose != 1)
+            )
+            features_final = pd.concat(window_features, axis=0)
 
             pool.close()
             pool.join()
 
         elif n_jobs is None:
-            for feat in tqdm(timeseries, desc="Extracting features", unit="window", disable=verbose != 1):
-                features_final = pd.concat(
-                    [
-                        features_final,
-                        calc_window_features(
-                            config,
-                            feat,
-                            fs,
-                            features_path=features_path,
-                            header_names=names,
-                        ),
-                    ],
-                    axis=0,
+            window_features = [
+                calc_window_features(
+                    config,
+                    feat,
+                    fs,
+                    features_path=features_path,
+                    header_names=names,
                 )
+                for feat in tqdm(timeseries, desc="Extracting features", unit="window", disable=verbose != 1)
+            ]
+            features_final = pd.concat(window_features, axis=0)
         else:
             raise SystemExit(
                 "n_jobs value is not valid. Choose an integer value or None for no multiprocessing.",
