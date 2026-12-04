@@ -7,13 +7,13 @@ import os
 import warnings
 import zipfile
 from pathlib import Path
-from remotezip import RemoteZip
-from urllib3.util.retry import Retry
-from requests.adapters import HTTPAdapter
 
 import numpy as np
 import pandas as pd
 import requests
+from remotezip import RemoteZip
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 CACHE_ROOT_DIR = os.path.join(os.path.expanduser("~"), ".tsfel")
 
@@ -33,7 +33,7 @@ def _download_dataset(url, cache_dir, filename):
             response.raise_for_status()
 
             with open(temp_path, "wb") as out_file:
-                for chunk in response.iter_content(chunk_size=1024*1024):
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
                     if chunk:
                         out_file.write(chunk)
 
@@ -49,7 +49,7 @@ def _download_dataset(url, cache_dir, filename):
 
 def _create_session():
     """
-    Creates an HTTP sesion with automatic retries when the server temporarily fails or limits requestes.
+    Creates an HTTP session with automatic retries when the server temporarily fails or limits requests.
     """
 
     retry_strategy = Retry(
@@ -60,7 +60,7 @@ def _create_session():
         backoff_factor=2,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["GET", "HEAD"],
-        respect_retry_after_header=True
+        respect_retry_after_header=True,
     )
 
     adapter = HTTPAdapter(max_retries=retry_strategy)
@@ -111,7 +111,7 @@ def _get_uci_train_test_splits(
     dataset_dir: str,
     data_modality: list[pd.DataFrame],
     split: str,
-) -> (list[pd.DataFrame], np.ndarray):
+) -> tuple[list[pd.DataFrame], np.ndarray]:
 
     raw_signals_split_dir = os.path.join(dataset_dir, "UCI HAR Dataset", split, "Inertial Signals")
     raw_signals_split_label_path = os.path.join(dataset_dir, "UCI HAR Dataset", split, f"y_{split}.txt")
@@ -138,7 +138,9 @@ def get_uci_splits(cache_dir, data_modality):
 
 
 # TODO: Write a parser for this dataset.
-def load_ucihar(use_cache=True, data_modality=None) -> (list[pd.DataFrame], np.ndarray, list[pd.DataFrame], np.ndarray):
+def load_ucihar(
+    use_cache=True, data_modality=None
+) -> tuple[list[pd.DataFrame], np.ndarray, list[pd.DataFrame], np.ndarray]:
     """Loads the Human Activity Recognition Using Smartphones dataset from the
     UC Irvine Machine Learning Repository [1]_. Retrieves the raw inertial data
     for both the training and test sets.
@@ -235,7 +237,7 @@ def _preprocess_aicoshar(df, sensor, common_time, start_time):
     elif sensor.lower() == "barometer":
         columns = ["pressure"]
     else:
-        columns = [f"ch{i+1}" for i in range(values.shape[1])]
+        columns = [f"ch{i + 1}" for i in range(values.shape[1])]
 
     processed = pd.DataFrame(interpolated, columns=[f"{sensor}_{col}" for col in columns])
 
@@ -245,12 +247,12 @@ def _preprocess_aicoshar(df, sensor, common_time, start_time):
     return processed
 
 
-def _process_acquisition(sensor_data, as_numpy=False):
+def _process_acquisition(sensor_data, sampling_rate, as_numpy=False):
     """Process and combine all available sensors in one acquisition."""
 
     start_time = max(df.iloc[:, 0].min() for df in sensor_data.values()) / 1e9
     end_time = min(df.iloc[:, 0].max() for df in sensor_data.values()) / 1e9
-    common_time = np.arange(0, end_time - start_time, 1 / 100)
+    common_time = np.arange(0, end_time - start_time, 1 / sampling_rate)
 
     processed_sensors = []
 
@@ -266,83 +268,122 @@ def _process_acquisition(sensor_data, as_numpy=False):
     return result.astype(np.float32)
 
 
-def _select_acquisitions(metadata, available_files=None, subset=True):
+def _select_acquisitions(metadata, modality_files=None, available_files=None, num_samples=100):
     """Select acquisitions for training and testing."""
 
     metadata = metadata.copy()
-    metadata["Activity"] = (metadata["AcquisitionID"].str.split("/").str[1].str.rsplit("_", n=1).str[0])
+    metadata["Activity"] = metadata["AcquisitionID"].str.split("/").str[1].str.rsplit("_", n=1).str[0]
 
-    if subset:
-        metadata["AccelerometerPath"] = ("AICOS-HAR/" + metadata["AcquisitionID"] + "/Accelerometer.txt")
-        metadata = metadata[metadata["AccelerometerPath"].isin(available_files)].copy()
+    if available_files is not None and modality_files:
+        required_filenames = list(modality_files.values())
+        valid_mask = metadata["AcquisitionID"].apply(
+            lambda acq_id: all(f"AICOS-HAR/{acq_id}/{fname}" in available_files for fname in required_filenames)
+        )
+        metadata = metadata[valid_mask]
 
     train_metadata = metadata[metadata["Fold"] != "test"].copy()
     test_metadata = metadata[metadata["Fold"] == "test"].copy()
 
-    if subset:
-        train_metadata = train_metadata.groupby("Activity", group_keys=False).sample(n=500, random_state=42)
-        test_metadata = test_metadata.groupby("Activity", group_keys=False).sample(n=500, random_state=42)
+    if available_files is not None:
+        for split_name, split_df in [("train", train_metadata), ("test", test_metadata)]:
+            counts = split_df["Activity"].value_counts()
+            insufficient = counts[counts < num_samples]
+            if not insufficient.empty:
+                warnings.warn(
+                    f"Some activities in {split_name} have fewer than {num_samples} "
+                    f"acquisitions and will use all available samples: {insufficient.to_dict()}"
+                )
+
+        train_metadata = pd.concat(
+            [g.sample(n=min(len(g), num_samples), random_state=42) for _, g in train_metadata.groupby("Activity")],
+            ignore_index=True,
+        )
+        test_metadata = pd.concat(
+            [g.sample(n=min(len(g), num_samples), random_state=42) for _, g in test_metadata.groupby("Activity")],
+            ignore_index=True,
+        )
 
     return train_metadata, test_metadata
 
 
-def _process_aicoshar(source, metadata, subset=False):
+def _process_aicoshar(source, metadata, sampling_rate, modality_files, num_samples=100, subset=False):
     """Process AICOS-HAR and generate training and test splits."""
 
     X_train, y_train = [], []
     X_test, y_test = [], []
+    skipped_acquisitions_count = 0
 
-    # Identify available accelerometer files in RemoteZip
     if subset:
-        available_files = {name for name in source.namelist() if name.endswith("/Accelerometer.txt")}
+        target_suffixes = tuple(f"/{fname}" for fname in modality_files.values())
+        available_files = {name for name in source.namelist() if name.endswith(target_suffixes)}
     else:
         available_files = None
 
-    # Select acquisitions
-    train_metadata, test_metadata = _select_acquisitions(metadata, available_files, subset=subset)
+    train_metadata, test_metadata = _select_acquisitions(metadata, modality_files, available_files, num_samples)
 
     for selected_metadata, X, y in [(train_metadata, X_train, y_train), (test_metadata, X_test, y_test)]:
         for _, row in selected_metadata.iterrows():
+            acq_id = row["AcquisitionID"]
             try:
                 if subset:
-                    # RemoteZip: only read the accelerometer
-                    with source.open(row["AccelerometerPath"]) as file:
-                        sensor_data = {"accelerometer": pd.read_csv(file, header=None)}
-
-                    data = _process_acquisition(sensor_data, as_numpy=True)
+                    # RemoteZip: only read the sensor requested
+                    sensor_data = {}
+                    for sensor, fname in modality_files.items():
+                        with source.open(f"AICOS-HAR/{acq_id}/{fname}") as file:
+                            sensor_data[sensor] = pd.read_csv(file, header=None)
+                    data = _process_acquisition(sensor_data, sampling_rate, as_numpy=True)
 
                 else:
                     # Full dataset: read all sensor files
-                    acquisition_dir = (source / row["AcquisitionID"])
-                    sensor_files = list(acquisition_dir.glob("*.txt"))
+                    acquisition_dir = source / acq_id
+                    sensor_files = [acquisition_dir / fname for fname in modality_files.values()]
+                    missing_files = [file.name for file in sensor_files if not file.exists()]
 
-                    if not sensor_files:
-                        raise FileNotFoundError(f"No sensor files found in {acquisition_dir}")
+                    if missing_files:
+                        raise FileNotFoundError(f"Missing requested sensor file in {acquisition_dir}: {missing_files}")
 
-                    sensor_data = {file.stem.lower(): pd.read_csv(file,header=None) for file in sensor_files}
-                    data = _process_acquisition(sensor_data, as_numpy=False)
+                    sensor_data = {file.stem.lower(): pd.read_csv(file, header=None) for file in sensor_files}
+                    data = _process_acquisition(sensor_data, sampling_rate, as_numpy=False)
 
                 X.append(data)
                 y.append(row["Activity"])
 
+            except FileNotFoundError:
+                skipped_acquisitions_count += 1
             except Exception as error:
                 warnings.warn(f"Could not process acquisition {row['AcquisitionID']}: {error}")
+
+        if skipped_acquisitions_count:
+            warnings.warn(
+                f"{skipped_acquisitions_count} acquisitions were skipped because one or more requested sensor files were missing."
+            )
 
     return (X_train, np.array(y_train), X_test, np.array(y_test))
 
 
-def load_aicoshar(download_full: bool = False):
-    """Loads the AICOS-HAR human activity recognition dataset from Zenodo [1].
-    The signals are resampled at 100Hz.
+def load_aicoshar(
+    download_full: bool = False, data_modality: list[str] | None = None, num_representative_samples: int | None = None
+):
+    """Loads the AICOS human activity recognition dataset from Zenodo [1].
 
     Parameters
     ----------
     download_full : bool, default=False
-        If False, remotely loads 10 accelerometer acquisitions
-        per activity for each train/test split.
+        If True, downloads and extracts the complete dataset into the local
+        cache, loading all acquisitions and available modalities.
+        If False, remotely loads a representative subset of acquisitions
+        for each activity, using the requested modalities.
 
-        If True, downloads and extracts the complete dataset,
-        including all sensors and acquisitions, into the local cache.
+    data_modality : list of str or str, default=None
+        Sensor modalities to load when download_full = False.
+        Available modalities are 'accelerometer', 'gyroscope', 'barometer',
+        'magnetometer'.
+        If None, all available modalities are loaded.
+
+    num_representative_samples : int, default=None
+        Number of acquisitions per activity to sample for train and test splits
+        when 'download_full=False'.
+        If None, defaults to 100 acquisitions per activity.
 
     Returns
     -------
@@ -360,21 +401,76 @@ def load_aicoshar(download_full: bool = False):
 
     Examples
     --------
+    >>> # Load the complete dataset
     >>> from tsfel.datasets._single_problem_loaders import load_aicoshar
+    >>> X_train, y_train, X_test, y_test = load_aicoshar(download_full=True)
+
+    >>> # Load a subset with default settings
     >>> X_train, y_train, X_test, y_test = load_aicoshar()
+
+    >>> # Load a subset with selected modalities and samples
+    >>> X_train, y_train, X_test, y_test = load_aicoshar(
+            data_modality=["accelerometer", "gyroscope"],
+            num_representative_samples=50
+        )
 
     References
     ---------
-    [1] Barandas, M., Pereira, A.C., Carvalho, C. et al. A human activity recognition 
-    dataset spanning multiple devices and body positions with cross-dataset evaluation. 
+    [1] Barandas, M., Pereira, A.C., Carvalho, C. et al. A human activity recognition
+    dataset spanning multiple devices and body positions with cross-dataset evaluation.
     Sci Data (2026). https://doi.org/10.1038/s41597-026-08470-y
 
     """
 
-    REF_URL = "https://zenodo.org/records/19452049/files/AICOS-HAR.zip?download=1"
+    REF_URL = "https://zenodo.org/records/24304932/files/AICOS-HAR.zip?download=1"
+    TARGET_FREQUENCY = 100
+    AVAILABLE_MODALITIES = {
+        "accelerometer": "Accelerometer.txt",
+        "gyroscope": "Gyroscope.txt",
+        "barometer": "Barometer.txt",
+        "magnetometer": "Magnetometer.txt",
+    }
 
     if not isinstance(download_full, bool):
         raise ValueError("download_full must be boolean.")
+
+    # Full dataset: all data modalities and all acquisitions
+    if download_full:
+        if data_modality is not None or num_representative_samples is not None:
+            raise ValueError(
+                "'data_modality' and 'num_representative_samples' can only be specified when download_full=False."
+            )
+
+        modality_files = AVAILABLE_MODALITIES
+        num_representative_samples = None
+
+    # Subset: validate and configure requested modalities and samples
+    else:
+        if data_modality is None:
+            selected = list(AVAILABLE_MODALITIES)
+        elif isinstance(data_modality, str):
+            selected = [data_modality.lower()]
+        else:
+            selected = [m.lower() for m in data_modality]
+
+        if not selected:
+            raise ValueError("At least one data modality must be selected.")
+
+        invalid = set(selected) - AVAILABLE_MODALITIES.keys()
+        if invalid:
+            raise ValueError(f"Invalid data modalities: {invalid}. Choose from {list(AVAILABLE_MODALITIES.keys())}.")
+
+        modality_files = {modality: AVAILABLE_MODALITIES[modality] for modality in selected}
+
+        if num_representative_samples is None:
+            num_representative_samples = 100
+
+        if (
+            not isinstance(num_representative_samples, int)
+            or isinstance(num_representative_samples, bool)
+            or num_representative_samples <= 0
+        ):
+            raise ValueError("num_representative_samples must be a positive integer.")
 
     cache_dir = Path(CACHE_ROOT_DIR) / "AICOSHAR"
     dataset_dir = cache_dir / "AICOS-HAR"
@@ -396,15 +492,25 @@ def load_aicoshar(download_full: bool = False):
 
             extraction_marker.touch()
         metadata = pd.read_csv(metadata_path)
-        return _process_aicoshar( dataset_dir, metadata, subset=False)
+        return _process_aicoshar(dataset_dir, metadata, TARGET_FREQUENCY, modality_files, subset=False)
 
-    # Option B: remotely access only a subset of accelerometer data
+    # Option B: remotely access only a subset of the requested sensor modalities
     session = _create_session()
     try:
         with RemoteZip(REF_URL, session=session, initial_buffer_size=4 * 1024 * 1024, timeout=(30, 120)) as zip_file:
             with zip_file.open("AICOS-HAR/metadata.csv") as file:
                 metadata = pd.read_csv(file)
-            return _process_aicoshar(zip_file, metadata, subset=True)
+            return _process_aicoshar(
+                zip_file, metadata, TARGET_FREQUENCY, modality_files, num_representative_samples, subset=True
+            )
 
     finally:
         session.close()
+
+
+if __name__ == "__main__":
+    X_train, y_train, X_test, y_test = load_aicoshar(download_full=True)
+    print("X_train:", len(X_train))
+    print("y_train:", y_train.shape)
+    print("X_test:", len(X_test))
+    print("y_test:", y_test.shape)
