@@ -70,6 +70,7 @@ dependencies = [
     "statsmodels>=0.14",
     "requests>=2.32.4",  # dataset loaders; floor kept for security fixes
     "tqdm>=4.66.3",  # progress bars; floor kept for a security fix
+    "remotezip>=0.12.5",
 ]
 
 [project.optional-dependencies]
