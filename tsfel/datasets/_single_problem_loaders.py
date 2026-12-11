@@ -307,7 +307,7 @@ def _process_aicoshar(source, metadata, sampling_rate, modality_files):
     return (X_train, np.array(y_train), X_test, np.array(y_test))
 
 
-def load_aicoshar(download_full: bool = False):
+def load_aicoshar(download_full: bool = False, data_modality: str = None):
     """Loads the AICOS human activity recognition dataset from Zenodo [1].
 
     Parameters
@@ -315,19 +315,24 @@ def load_aicoshar(download_full: bool = False):
     download_full : bool, default=False
         If True, downloads and extracts the complete dataset into the local
         cache, loading all acquisitions and available modalities.
-        If False, downloads and caches the mini AICOS-HAR dataset with
-        accelerometer signals and 100 acquisitions per activity.
+        If False, downloads and caches a preprocessed mini AICOS-HAR subset
+        for the selected sensor modality, with 100 acquisitions per activity.
+
+    data_modality : str, default=None
+        Sensor modality to load when download_full=False.
+        Available modalities are 'accelerometer', 'gyroscope',
+        'magnetometer', and 'barometer'.
 
     Returns
     -------
     X_train : list
-        List of training acquisitions (list of DataFrames).
+        List of training acquisitions.
 
     y_train : ndarray
         Training activity labels.
 
     X_test : list
-        List of test acquisitions (list of DataFrames).
+        List of test acquisitions.
 
     y_test : ndarray
         Test activity labels.
@@ -337,6 +342,9 @@ def load_aicoshar(download_full: bool = False):
     >>> # Load the complete dataset
     >>> from tsfel.datasets._single_problem_loaders import load_aicoshar
     >>> X_train, y_train, X_test, y_test = load_aicoshar(download_full=True)
+
+    >>> # Load the mini dataset (accelerometer)
+    >>> X_train, y_train, X_test, y_test = load_aicoshar(data_modality="accelerometer")
 
 
     References
@@ -348,9 +356,12 @@ def load_aicoshar(download_full: bool = False):
     """
 
     REF_URL = "https://zenodo.org/records/24304932/files/AICOS-HAR.zip?download=1"
-    MINI_URL = (
-        "https://github.com/fraunhoferportugal/tsfel-tutorials/releases/download/aicoshar-mini-v1/mini_aicos_data.npz"
-    )
+    MINI_URLS = {
+        "accelerometer": "https://github.com/fraunhoferportugal/tsfel-tutorials/releases/download/aicoshar-mini-v1/mini_aicos_accelerometer.npz",
+        "gyroscope": "https://github.com/fraunhoferportugal/tsfel-tutorials/releases/download/aicoshar-mini-v1/mini_aicos_gyroscope.npz",
+        "magnetometer": "https://github.com/fraunhoferportugal/tsfel-tutorials/releases/download/aicoshar-mini-v1/mini_aicos_magnetometer.npz",
+        "barometer": "https://github.com/fraunhoferportugal/tsfel-tutorials/releases/download/aicoshar-mini-v1/mini_aicos_barometer.npz",
+    }
     TARGET_FREQUENCY = 100
     AVAILABLE_MODALITIES = {
         "accelerometer": "Accelerometer.txt",
@@ -385,14 +396,18 @@ def load_aicoshar(download_full: bool = False):
         return _process_aicoshar(dataset_dir, metadata, TARGET_FREQUENCY, AVAILABLE_MODALITIES)
 
     # Option B: download and load the preprocessed mini AICOS-HAR dataset
-    cache_dir = Path(CACHE_ROOT_DIR) / "AICOSHAR-mini"
-    zip_path = cache_dir / "AICOS-HAR-mini.npz"
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    mini_cache_dir = Path(CACHE_ROOT_DIR) / "AICOSHAR-mini"
+    mini_cache_dir.mkdir(parents=True, exist_ok=True)
 
-    if not zip_path.exists():
-        _download_dataset(MINI_URL, str(cache_dir), zip_path.name)
+    if data_modality not in AVAILABLE_MODALITIES:
+        raise ValueError(f"Unknown modality. Choose from {list(AVAILABLE_MODALITIES)}.")
 
-    with np.load(zip_path, allow_pickle=True) as data:
+    mini_path = mini_cache_dir / f"mini_aicos_{data_modality}.npz"
+
+    if not mini_path.exists():
+        _download_dataset(MINI_URLS[data_modality], str(mini_cache_dir), mini_path.name)
+
+    with np.load(mini_path, allow_pickle=True) as data:
         X_train = data["X_train"].tolist()
         y_train = data["y_train"]
         X_test = data["X_test"].tolist()
