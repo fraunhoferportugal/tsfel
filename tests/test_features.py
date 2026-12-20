@@ -722,6 +722,14 @@ class TestFeatures(unittest.TestCase):
         np.testing.assert_almost_equal(entropy(offsetWave), 0.6676700999855466)
         np.testing.assert_almost_equal(entropy(noiseWave), 1.0)
 
+    def test_entropy_short_windows(self):
+        for prob in ("standard", "gauss", "kde"):
+            with self.subTest(prob=prob):
+                with np.errstate(invalid="raise", divide="raise"):
+                    self.assertEqual(entropy(np.array([7.0]), prob=prob), 0.0)
+                self.assertAlmostEqual(entropy(np.array([-2.0, 7.0]), prob=prob), 1.0)
+        self.assertEqual(entropy(np.array([7.0, 7.0])), 0.0)
+
     def test_neighbourhood_peaks(self):
         np.testing.assert_almost_equal(neighbourhood_peaks(const0), 0.0)
         np.testing.assert_almost_equal(neighbourhood_peaks(const1), 0.0)

@@ -448,6 +448,10 @@ def entropy(signal, prob="standard"):
         The normalized entropy value
     """
 
+    # One observation has no uncertainty and cannot be used to fit a KDE.
+    if len(signal) == 1 and prob in ("standard", "gauss", "kde"):
+        return 0.0
+
     if prob == "standard":
         # Values that differ only by floating-point round-off are the same value. Without this,
         # e.g. the repeated values of a sine wave count as distinct depending on the CPU.
@@ -468,9 +472,7 @@ def entropy(signal, prob="standard"):
     p = p[np.where(p != 0)]
 
     # If probability all in one value, there is no entropy
-    if np.log2(len(signal)) == 1:
-        return 0.0
-    elif np.sum(p * np.log2(p)) / np.log2(len(signal)) == 0:
+    if np.sum(p * np.log2(p)) / np.log2(len(signal)) == 0:
         return 0.0
     else:
         return -np.sum(p * np.log2(p)) / np.log2(len(signal))
