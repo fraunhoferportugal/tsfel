@@ -1388,7 +1388,7 @@ def human_range_energy(signal, fs):
     """Computes the human range energy ratio.
 
     The human range energy ratio is given by the ratio between the energy
-    in frequency 0.6-2.5Hz and the whole energy band.
+    in FFT bins from 0.6 to 2.5 Hz (inclusive) and the whole energy band.
 
     Feature computational cost: 2
 
@@ -1404,7 +1404,7 @@ def human_range_energy(signal, fs):
     float
         Human range energy ratio
     """
-    f, fmag = calc_fft(signal, fs)
+    _, fmag = calc_fft(signal, fs)
 
     allenergy = np.sum(fmag**2)
 
@@ -1412,7 +1412,10 @@ def human_range_energy(signal, fs):
         # For handling the occurrence of Nan values
         return 0.0
 
-    hr_energy = np.sum(fmag[np.argmin(np.abs(0.6 - f)) : np.argmin(np.abs(2.5 - f))] ** 2)
+    # Compare k * fs / N before division to avoid rounding a boundary bin out of the band.
+    scaled_freqs = np.arange(fmag.size) * fs
+    in_band = (scaled_freqs >= 0.6 * len(signal)) & (scaled_freqs <= 2.5 * len(signal))
+    hr_energy = np.sum(fmag[in_band] ** 2)
 
     ratio = hr_energy / allenergy
 
