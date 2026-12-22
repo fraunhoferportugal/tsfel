@@ -1189,8 +1189,28 @@ class TestFeatures(unittest.TestCase):
         )
         np.testing.assert_almost_equal(
             human_range_energy(noiseWave, Fs),
-            4.5026865350839304e-05,
+            8.189253951700043e-05,
         )
+
+    def test_human_range_energy_includes_two_hz(self):
+        # With 1 Hz spacing, the 2 Hz bin is inside the band even though it is closest to 2.5 Hz.
+        t = np.arange(100) / 100
+        np.testing.assert_allclose(human_range_energy(np.cos(2 * np.pi * 2 * t), 100), 1.0)
+
+    def test_human_range_energy_excludes_half_hz(self):
+        t = np.arange(200) / 100
+        signal = 2 * np.cos(2 * np.pi * 0.5 * t) + np.cos(2 * np.pi * t)
+        np.testing.assert_allclose(human_range_energy(signal, 100), 1 / 5)
+
+    def test_human_range_energy_includes_band_edges(self):
+        t = np.arange(1000) / 100
+        signal = np.cos(2 * np.pi * 0.6 * t) + np.cos(2 * np.pi * 2.5 * t)
+        np.testing.assert_allclose(human_range_energy(signal, 100), 1.0)
+
+    def test_human_range_energy_lower_edge_roundoff(self):
+        # At 75 Hz, rfftfreq can place bin 9 just below 0.6 Hz for a 15 s window.
+        t = np.arange(1125) / 75
+        np.testing.assert_allclose(human_range_energy(np.cos(2 * np.pi * 0.6 * t), 75), 1.0)
 
     def test_mfcc(self):
         np.testing.assert_almost_equal(
