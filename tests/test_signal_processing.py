@@ -43,6 +43,25 @@ class SignalProcessingTestCase(unittest.TestCase):
             self.assertIsInstance(features_name_to_drop, list)
             self.assertEqual(len(features_name_to_drop), expected_n_features)
 
+    def test_merge_time_series_sampling_rate(self):
+        # A 1 Hz sine sampled at 100 Hz for 10 s, with timestamps in nanoseconds
+        fs = 100
+        timestamps = np.arange(10 * fs + 1) * 10_000_000
+        signal = np.sin(2 * np.pi * timestamps / 1e9)
+        data = {"Accelerometer": pd.DataFrame({0: timestamps, 1: signal})}
+
+        # Resampling at the original rate keeps the original samples
+        resampled = tsfel.utils.signal_processing.merge_time_series(data, fs, 1e9)
+        self.assertEqual(len(resampled), 10 * fs)
+        np.testing.assert_allclose(resampled["Accelerometer1"], signal[: 10 * fs], atol=1e-12)
+
+        # The samples are 1 / fs_resample apart, whatever the rate
+        ramp = {"Accelerometer": pd.DataFrame({0: timestamps, 1: timestamps / 1e9})}
+        for fs_resample in (10, 30, 100):
+            with self.subTest(fs_resample=fs_resample):
+                resampled = tsfel.utils.signal_processing.merge_time_series(ramp, fs_resample, 1e9)
+                np.testing.assert_allclose(np.diff(resampled["Accelerometer1"]), 1 / fs_resample)
+
     @staticmethod
     def generate_univariate_correlated_dataset(num_features: int = 10, num_redundant: int = 5) -> pd.DataFrame:
         """Generate a synthetic dataset with correlated features.
