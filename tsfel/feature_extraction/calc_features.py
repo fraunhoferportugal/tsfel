@@ -177,14 +177,18 @@ def dataset_features_extractor(main_directory, feat_dict, verbose=1, **kwargs):
                     n_jobs=n_jobs,
                 )
 
-            fl = "/".join(fl.split(os.sep))
+            fl = "/".join(os.path.normpath(fl).split(os.sep))
             invalid_char = r'<>:"\|?* '
             for char in invalid_char:
                 fl = fl.replace(char, "")
 
-            pathlib.Path(output_directory + fl).mkdir(parents=True, exist_ok=True)
+            # Mirror the input folder inside the output directory. Any "." or ".."
+            # left after normalising is dropped so that the file stays inside it.
+            parts = [part for part in fl.split("/") if part not in ("", ".", "..")]
+            feature_dir = os.path.join(output_directory, *parts)
+            pathlib.Path(feature_dir).mkdir(parents=True, exist_ok=True)
             features.to_csv(
-                output_directory + fl + "/Features.csv",
+                os.path.join(feature_dir, "Features.csv"),
                 sep=",",
                 encoding="utf-8",
             )

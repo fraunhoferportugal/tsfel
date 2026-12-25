@@ -3,6 +3,7 @@ import glob
 import io
 import os
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -241,6 +242,43 @@ class TestCalcFeatures(unittest.TestCase):
             pre_process=pre_process,
             output_directory=output_directory,
         )
+
+    def test_dataset_extractor_writes_inside_output_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sensor_dir = os.path.join(tmp, "data", "walking")
+            os.makedirs(sensor_dir)
+            timestamps = np.arange(200) * 10_000_000
+            pd.DataFrame({"t": timestamps, "x": np.sin(np.arange(200))}).to_csv(
+                os.path.join(sensor_dir, "Accelerometer.txt"),
+                header=False,
+                index=False,
+            )
+            output = os.path.join(tmp, "results")
+
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                unnormalised = os.path.join("data", "walking", "..", "..", "data")
+                for directory in ["data", os.path.join(tmp, "data"), unnormalised]:
+                    dataset_features_extractor(
+                        directory,
+                        get_features_by_domain("statistical"),
+                        verbose=0,
+                        search_criteria=["Accelerometer.txt"],
+                        resample_rate=100,
+                        output_directory=output,
+                        n_jobs=None,
+                    )
+            finally:
+                os.chdir(cwd)
+
+            written = glob.glob(os.path.join(tmp, "**", "Features.csv"), recursive=True)
+            # "data" and the unnormalised spelling share one output file.
+            self.assertEqual(len(written), 2)
+            for path in written:
+                self.assertEqual(os.path.commonpath([output, path]), output)
+            relative = os.path.join(output, "data", "walking", "Features.csv")
+            self.assertIn(relative, written)
 
     def test_in_notebook(self):
         self.assertFalse(_in_notebook())
