@@ -3,6 +3,7 @@ import glob
 import io
 import os
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -11,8 +12,10 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
+from tsfel.feature_extraction import features as tsfel_features
 from tsfel.feature_extraction.calc_features import (
     _in_notebook,
+    calc_window_features,
     dataset_features_extractor,
     time_series_features_extractor,
 )
@@ -178,6 +181,11 @@ class TestCalcFeatures(unittest.TestCase):
             (1, 6),
         )
 
+    def test_low_sampling_frequency(self):
+        # At low sampling frequency, rounding to 2 decimals gave duplicate frequency names and pandas raised
+        features = time_series_features_extractor(settings4, data_new.values[:, 0], fs=1, n_jobs=n_jobs)
+        self.assertTrue(features.columns.is_unique)
+
     def test_personal_features(self):
         # personal features
         settings1 = load_json(personal_path_json)
@@ -194,6 +202,24 @@ class TestCalcFeatures(unittest.TestCase):
             features7.shape,
             (1, 160),
         )
+
+    def test_features_are_evaluated_once_per_axis(self):
+        # Univariate input used to evaluate every feature twice.
+        calls = []
+
+        def counting_feature(signal):
+            calls.append(1)
+            return 0
+
+        config = {"statistical": {"Counting": {"function": "counting_feature", "parameters": "", "use": "yes"}}}
+        tsfel_features.counting_feature = counting_feature
+        try:
+            calc_window_features(config, data_new.values[:, 0], resample_rate, verbose=0)
+            calc_window_features(config, data_new.values[:, :2], resample_rate, verbose=0)
+        finally:
+            del tsfel_features.counting_feature
+
+        np.testing.assert_array_equal(len(calls), 3)
 
     def test_get_number_features(self):
         feature_sets_size = [get_number_features(get_features_by_domain(domain)) for domain in domains]
@@ -216,6 +242,43 @@ class TestCalcFeatures(unittest.TestCase):
             pre_process=pre_process,
             output_directory=output_directory,
         )
+
+    def test_dataset_extractor_writes_inside_output_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sensor_dir = os.path.join(tmp, "data", "walking")
+            os.makedirs(sensor_dir)
+            timestamps = np.arange(200) * 10_000_000
+            pd.DataFrame({"t": timestamps, "x": np.sin(np.arange(200))}).to_csv(
+                os.path.join(sensor_dir, "Accelerometer.txt"),
+                header=False,
+                index=False,
+            )
+            output = os.path.join(tmp, "results")
+
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                unnormalised = os.path.join("data", "walking", "..", "..", "data")
+                for directory in ["data", os.path.join(tmp, "data"), unnormalised]:
+                    dataset_features_extractor(
+                        directory,
+                        get_features_by_domain("statistical"),
+                        verbose=0,
+                        search_criteria=["Accelerometer.txt"],
+                        resample_rate=100,
+                        output_directory=output,
+                        n_jobs=None,
+                    )
+            finally:
+                os.chdir(cwd)
+
+            written = glob.glob(os.path.join(tmp, "**", "Features.csv"), recursive=True)
+            # "data" and the unnormalised spelling share one output file.
+            self.assertEqual(len(written), 2)
+            for path in written:
+                self.assertEqual(os.path.commonpath([output, path]), output)
+            relative = os.path.join(output, "data", "walking", "Features.csv")
+            self.assertIn(relative, written)
 
     def test_in_notebook(self):
         self.assertFalse(_in_notebook())
