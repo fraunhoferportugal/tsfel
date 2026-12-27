@@ -317,7 +317,10 @@ def auc(signal, fs):
     float
         Unsigned area under the curve.
     """
-    y = np.abs(signal)
+    # Avoid integer overflow in both abs and trapezoid's sum of adjacent magnitudes.
+    signal = np.asanyarray(signal)
+    dtype = float if np.issubdtype(signal.dtype, np.integer) else None
+    y = np.abs(signal, dtype=dtype)
     dt = 1.0 / fs
 
     return float(scipy.integrate.trapezoid(y, dx=dt))

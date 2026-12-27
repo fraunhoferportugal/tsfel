@@ -677,6 +677,20 @@ class TestFeatures(unittest.TestCase):
         np.testing.assert_almost_equal(auc(wave, Fs), 0.6365517062491768)
         np.testing.assert_almost_equal(auc(offsetWave, Fs), 1.998015705379539)
         np.testing.assert_almost_equal(auc(noiseWave, Fs), 0.6391744434087621)
+        np.testing.assert_almost_equal(auc(np.array([3 + 4j, -12j]), Fs), 8.5 / Fs)
+
+    def test_auc_integer_overflow(self):
+        fs = 8000
+        for signal in (
+            np.array([0, -32768, 0], dtype=np.int16),
+            np.array([-30000, 30000], dtype=np.int16),
+            np.array([240, 200], dtype=np.uint8),
+        ):
+            with self.subTest(signal=signal):
+                original = signal.copy()
+                expected = auc(signal.astype(float), fs)
+                np.testing.assert_almost_equal(auc(signal, fs), expected)
+                np.testing.assert_array_equal(signal, original, strict=True)
 
     def test_abs_energy(self):
         np.testing.assert_almost_equal(abs_energy(const0), 0.0)
