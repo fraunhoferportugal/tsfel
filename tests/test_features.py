@@ -796,6 +796,13 @@ class TestFeatures(unittest.TestCase):
             decimal=1,
         )
 
+    def test_fundamental_frequency_last_bin(self):
+        # The highest bin is 4 Hz for both sample counts, including Nyquist for n=8.
+        for n in (8, 9):
+            with self.subTest(n=n):
+                signal = np.cos(2 * np.pi * 4 * np.arange(n) / n)
+                self.assertEqual(fundamental_frequency(signal, fs=n), 4.0)
+
     def test_power_spec(self):
         np.testing.assert_almost_equal(max_power_spectrum(const0, Fs), 0.0)
         np.testing.assert_almost_equal(max_power_spectrum(const1, Fs), 0.0)

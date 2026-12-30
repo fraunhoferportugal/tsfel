@@ -957,9 +957,8 @@ def fundamental_frequency(signal, fs):
     signal = signal - np.mean(signal)
     f, fmag = calc_fft(signal, fs)
 
-    # Finding big peaks, not considering noise peaks with low amplitude
-
-    bp = scipy.signal.find_peaks(fmag, height=max(fmag) * 0.3)[0]
+    # find_peaks needs a neighbour on both sides, including at the last FFT bin.
+    bp = scipy.signal.find_peaks(np.pad(fmag, (0, 1), mode="reflect"), height=max(fmag) * 0.3)[0]
 
     # # Condition for offset removal, since the offset generates a peak at frequency zero
     bp = bp[bp != 0]
