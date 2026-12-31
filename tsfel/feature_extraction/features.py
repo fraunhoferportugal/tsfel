@@ -342,13 +342,15 @@ def neighbourhood_peaks(signal, n=10):
     int
         The number of peaks from a defined neighbourhood of the signal
     """
-    signal = np.array(signal)
-    subsequence = signal[n:-n]
-    # initial iteration
-    peaks = (subsequence > np.roll(signal, 1)[n:-n]) & (subsequence > np.roll(signal, -1)[n:-n])
-    for i in np.arange(2, n + 1):
-        peaks &= subsequence > np.roll(signal, i)[n:-n]
-        peaks &= subsequence > np.roll(signal, -i)[n:-n]
+    signal = np.asarray(signal)
+    center = signal[n:-n]
+    # Only complete neighbourhoods are considered, so no shift wraps around.
+    peaks = np.ones(center.shape, dtype=bool)
+    for offset in range(1, n + 1):
+        left = n - offset
+        right = n + offset
+        peaks &= center > signal[left : left + len(center)]
+        peaks &= center > signal[right : right + len(center)]
     return np.sum(peaks)
 
 
