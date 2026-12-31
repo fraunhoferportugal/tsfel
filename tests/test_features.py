@@ -733,6 +733,15 @@ class TestFeatures(unittest.TestCase):
         np.testing.assert_almost_equal(neighbourhood_peaks(offsetWave), 5.0)
         np.testing.assert_almost_equal(neighbourhood_peaks(noiseWave), 14.0)
 
+    def test_neighbourhood_peaks_boundaries(self):
+        # Both ends of the valid center slice can be peaks. Ties do not count.
+        signal = np.array([9, 0, 10, 0, 0, 10, 0, 9])
+        self.assertEqual(neighbourhood_peaks(signal, n=2), 2)
+        self.assertEqual(neighbourhood_peaks(signal, n=3), 0)
+        self.assertEqual(neighbourhood_peaks(signal[:4], n=2), 0)
+        self.assertEqual(neighbourhood_peaks(signal[:5], n=2), 1)
+        self.assertEqual(neighbourhood_peaks([0, 1, np.nan, 1, 0], n=1), 0)
+
     def test_lempel_ziv(self):
         np.testing.assert_almost_equal(lempel_ziv(const0), 0.25)
         np.testing.assert_almost_equal(lempel_ziv(const1), 0.25)
