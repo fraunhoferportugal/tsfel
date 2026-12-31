@@ -853,6 +853,16 @@ class TestFeatures(unittest.TestCase):
             decimal=5,
         )
 
+    def test_spectral_centroid_preserves_weak_tone(self):
+        # Nyquist plus a cosine at fs/4. Both tones are exactly representable
+        # and their one-sided FFT magnitudes have ratio 512:1.
+        expected = (512 * 4096 + 2048) / 513
+        for dtype in (np.float16, np.float32, np.float64):
+            with self.subTest(dtype=dtype):
+                period = np.array([1 + 1 / 256, -1, 1 - 1 / 256, -1], dtype=dtype)
+                signal = np.tile(period, 16384)
+                np.testing.assert_allclose(spectral_centroid(signal, 8192), expected)
+
     def test_spectral_centroid(self):
         np.testing.assert_almost_equal(spectral_centroid(const0, Fs), 0.0)
         np.testing.assert_almost_equal(
