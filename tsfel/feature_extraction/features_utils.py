@@ -70,6 +70,11 @@ def calc_fft(signal, fs):
         Amplitude of the frequency values (yy axis)
     """
 
+    # NumPy 2 can perform a single-precision FFT here. Its N * eps
+    # threshold would erase real tones, unlike the float64 extraction path.
+    signal = np.asarray(signal)
+    if signal.dtype.kind == "f" and signal.dtype.itemsize < 8:
+        signal = signal.astype(np.float64)
     fmag = np.abs(np.fft.rfft(signal))
     # FFT round-off grows with the signal length, up to about 0.3 * N * eps of
     # the peak. Bins below N * eps of the peak are round-off, not signal content.
